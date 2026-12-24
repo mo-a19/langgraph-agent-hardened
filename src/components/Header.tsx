@@ -26,6 +26,11 @@ export const Header = ({ toggleSidebar }: HeaderProps) => {
             </Link>
           </div>
         </div>
+        <form method="post" action="/logout">
+          <button className="cursor-pointer rounded-md px-3 py-2 text-sm text-gray-600 hover:bg-gray-100">
+            Sign out
+          </button>
+        </form>
       </div>
     </header>
   );
