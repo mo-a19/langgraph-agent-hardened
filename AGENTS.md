@@ -96,12 +96,8 @@ This is a Next.js 16 fullstack AI agent chat application using LangGraph.js with
   drains to the end, so it is saved to the checkpoint
 - **The MCP servers API never returns credentials**: responses go through `toPublicServer()`
   (`src/lib/mcp/public-server.ts`), an allowlist. A new column stays server-side until listed there
-- **There is no authentication** on any route. `pnpm dev` binds to `127.0.0.1`
-
-## Project-Specific Patterns
-
-### Agent Configuration
-
+- **Sign-in**: `src/proxy.ts` protects every page and route with one owner password (`APP_PASSWORD`).
+  A new route is protected without extra code. Keep it that way.
 - `ensureAgent()` ensures Postgres checkpointer is initialized before agent creation, and returns
   `{ agent, close }`: await `close()` once the run is over (it closes the MCP connections)
 - MCP servers queried from database on each agent creation for dynamic tool loading
@@ -219,7 +215,7 @@ conventions this template expects.
 - The object store's S3 API runs on port 9000 (loopback only)
 - Uses pnpm as package manager (see packageManager in package.json)
 - **CI** (`.github/workflows/ci.yml`) runs `tsc --noEmit`, `pnpm lint` and `pnpm format:check` on
-  every PR, with a read-only token. There is no test suite. Actions are pinned by full commit SHA
+  every PR, with a read-only token. `pnpm test` runs the tests (PostgreSQL in memory). Actions are pinned by full commit SHA
   with the version as a comment; Dependabot (`.github/dependabot.yml`) updates npm, Actions and the
   compose images weekly, grouped. Pin any new action the same way, never by tag alone
 - **Scope**: the template gets fixes and dependency updates; new features belong in

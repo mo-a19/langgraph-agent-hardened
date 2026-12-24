@@ -248,7 +248,7 @@ React hook providing chat functionality with optimistic UI updates.
 ```typescript
 export function useChatThread({ threadId }: UseChatThreadOptions) {
   const queryClient = useQueryClient();
-  const streamRef = useRef<EventSource | null>(null);
+  const streamRef = useRef<PostStream | null>(null);
 
   const sendMessage = useCallback(
     async (text: string, opts?: MessageOptions) => {
