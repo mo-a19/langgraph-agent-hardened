@@ -3,7 +3,8 @@ import { ensureThread } from "@/lib/thread";
 import type { MessageOptions, MessageResponse, ToolCall } from "@/types/message";
 import prisma from "@/lib/database/prisma";
 import { getHistory } from "@/lib/agent/memory";
-import { BaseMessage, HumanMessage } from "@langchain/core/messages";
+import { randomUUID } from "crypto";
+import { BaseMessage, HumanMessage, type AIMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import { processAttachmentsForAI } from "@/lib/storage/content";
 import { CallbackHandler } from "@langfuse/langchain";
@@ -34,7 +35,6 @@ export async function streamResponse(params: {
     const { agent, close } = await ensureAgent({
       model: opts?.model,
       provider: opts?.provider,
-      tools: opts?.tools,
       approveAllTools: opts?.approveAllTools,
     });
     return streamAgent(agent, inputs, threadId, close);
@@ -61,7 +61,6 @@ export async function streamResponse(params: {
   const { agent, close } = await ensureAgent({
     model: opts?.model,
     provider: opts?.provider,
-    tools: opts?.tools,
     approveAllTools: opts?.approveAllTools,
   });
   return streamAgent(agent, inputs, threadId, close);
@@ -112,98 +111,52 @@ async function* processChunks(
     if (Array.isArray(chunk) && chunk.length === 2) {
       const [chunkType, chunkData] = chunk;
 
-      if (
-        chunkType === "updates" &&
-        chunkData &&
-        typeof chunkData === "object" &&
-        !Array.isArray(chunkData)
-      ) {
-        // Handle updates: ['updates', { agent: { messages: [Array] } }]
-        if (
-          "agent" in chunkData &&
-          chunkData.agent &&
-          typeof chunkData.agent === "object" &&
-          !Array.isArray(chunkData.agent) &&
-          "messages" in chunkData.agent
-        ) {
-          const messages = Array.isArray(chunkData.agent.messages)
-            ? chunkData.agent.messages
-            : [chunkData.agent.messages];
-          for (const message of messages) {
-            if (!message) continue;
+      if (chunkType !== "updates" || !chunkData || typeof chunkData !== "object") continue;
 
-            const isAIMessage =
-              message?.constructor?.name === "AIMessageChunk" ||
-              message?.constructor?.name === "AIMessage";
-
-            if (!isAIMessage) continue;
-
-            const messageWithTools = message as Record<string, unknown>;
-            const processedMessage = processAIMessage(messageWithTools);
-            if (processedMessage) {
-              yield processedMessage;
-            }
-          }
+      // ['updates', { agent: { messages } }]: the model's answers and tool requests.
+      // ['updates', { tools: { messages } }]: what the tools returned.
+      const { agent, tools } = chunkData as Record<string, { messages?: unknown } | undefined>;
+      for (const message of [agent?.messages ?? []].flat()) {
+        if (!(message instanceof BaseMessage) || message.getType() !== "ai") continue;
+        const processed = processAIMessage(message as AIMessage);
+        if (processed) yield processed;
+      }
+      for (const message of [tools?.messages ?? []].flat()) {
+        if (message instanceof BaseMessage && message.getType() === "tool") {
+          yield message.toDict() as MessageResponse;
         }
       }
     }
   }
 }
 
-// Helper function to process any AI message and return the appropriate MessageResponse
-function processAIMessage(message: Record<string, unknown>): MessageResponse | null {
-  // Check if this is a tool call (content is array with functionCall)
-  const hasToolCall =
-    Array.isArray(message.content) &&
-    message.content.some(
-      (item: unknown) => item && typeof item === "object" && "functionCall" in item,
-    );
-
-  if (hasToolCall) {
-    // Return full AIMessageData for tool calls to preserve all information
-    return {
-      type: "ai",
-      data: {
-        id: (message.id as string) || Date.now().toString(),
-        content: typeof message.content === "string" ? message.content : "",
-        tool_calls: (message.tool_calls as ToolCall[]) || undefined,
-        additional_kwargs: (message.additional_kwargs as Record<string, unknown>) || undefined,
-        response_metadata: (message.response_metadata as Record<string, unknown>) || undefined,
-      },
-    };
-  } else {
-    // Handle regular text content - extract text from various content types
-    let text = "";
-    if (typeof message.content === "string") {
-      text = message.content;
-    } else if (Array.isArray(message.content)) {
-      text = message.content
-        .map((c: string | { text?: string }) => (typeof c === "string" ? c : c?.text || ""))
-        .join("");
-    } else {
-      text = String(message.content ?? "");
-    }
-
-    // Only return message if we have actual text content
-    if (text.trim()) {
-      return {
-        type: "ai",
-        data: { id: (message.id as string) || Date.now().toString(), content: text },
-      };
-    }
-  }
-  return null;
+/**
+ * The text and tool calls of one model answer. The calls are read from `tool_calls`, which every
+ * provider fills in, not from the shape of `content`, which is different for each of them.
+ */
+function processAIMessage(message: AIMessage): MessageResponse | null {
+  const text =
+    typeof message.content === "string"
+      ? message.content
+      : message.content
+          .map((part) => ("text" in part && typeof part.text === "string" ? part.text : ""))
+          .join("");
+  const toolCalls = (message.tool_calls ?? []) as ToolCall[];
+  if (!text.trim() && toolCalls.length === 0) return null;
+  return {
+    type: "ai",
+    data: {
+      id: message.id || randomUUID(),
+      content: text,
+      ...(toolCalls.length > 0 && { tool_calls: toolCalls }),
+    },
+  };
 }
 
 /** Fetch prior messages for a thread from the LangGraph checkpoint/memory system. */
 export async function fetchThreadHistory(threadId: string): Promise<MessageResponse[]> {
   const thread = await prisma.thread.findUnique({ where: { id: threadId } });
   if (!thread) return [];
-  try {
-    const history = await getHistory(threadId);
-    return history.map((msg: BaseMessage) => msg.toDict() as MessageResponse);
-  } catch (e) {
-    console.error("fetchThreadHistory error", e);
-    return [];
-  }
+  const history = await getHistory(threadId);
+  return history.map((msg: BaseMessage) => msg.toDict() as MessageResponse);
 }

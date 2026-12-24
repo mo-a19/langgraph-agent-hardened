@@ -24,7 +24,8 @@ export const AIMessage = ({
   const { hideToolMessages } = useUISettings();
 
   // If tool messages are hidden and there's no text content, don't render anything
-  const shouldShowTools = hasTools && !hideToolMessages;
+  // A question that waits for an answer is always shown, or the run would hang unseen.
+  const shouldShowTools = hasTools && (!hideToolMessages || showApprovalButtons);
   const hasVisibleContent = messageContent || shouldShowTools;
 
   if (!hasVisibleContent) {

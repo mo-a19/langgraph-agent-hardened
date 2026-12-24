@@ -1,44 +1,16 @@
-import { NextRequest } from "next/server";
 import { streamResponse } from "@/services/agentService";
-import type { MessageResponse, FileAttachment } from "@/types/message";
+import { readJson } from "@/lib/api/read-json";
+import { StreamBody } from "./schema";
 import { createSseSink, type SseSink } from "./sse-sink";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/**
- * SSE endpoint that streams incremental AI response chunks produced by the LangGraph React agent.
- * Query params:
- *  - content: user message text
- *  - threadId: (currently unused for history; placeholder for future multi-turn support)
- */
-export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const userContent = searchParams.get("content") || "";
-  const threadId = searchParams.get("threadId") || "unknown";
-  const model = searchParams.get("model") || undefined;
-  const provider = searchParams.get("provider") || undefined;
-  const allowTool = searchParams.get("allowTool") as "allow" | "deny" | null;
-  const toolsParam = searchParams.get("tools") || "";
-  const approveAllTools = searchParams.get("approveAllTools") === "true";
-  const attachmentsParam = searchParams.get("attachments") || "";
-
-  const tools = toolsParam
-    ? toolsParam
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean)
-    : undefined;
-
-  // Parse attachments from JSON
-  let attachments: FileAttachment[] | undefined;
-  if (attachmentsParam) {
-    try {
-      attachments = JSON.parse(attachmentsParam);
-    } catch (error) {
-      console.error("Failed to parse attachments:", error);
-    }
-  }
+/** Runs the agent for one message (or one tool decision) and streams the answer as SSE. */
+export async function POST(req: Request) {
+  const { data, error } = await readJson(req, StreamBody);
+  if (error) return error;
+  const { content, threadId, ...opts } = data;
 
   // Thread existence handled in service.
 
@@ -58,15 +30,8 @@ export async function GET(req: NextRequest) {
         try {
           const iterable = await streamResponse({
             threadId,
-            userText: userContent,
-            opts: {
-              model,
-              provider,
-              tools,
-              allowTool: allowTool || undefined,
-              approveAllTools,
-              attachments,
-            },
+            userText: content,
+            opts,
           });
           for await (const chunk of iterable) {
             // Only forward AI/tool chunks; ignore human/system
@@ -79,7 +44,11 @@ export async function GET(req: NextRequest) {
           out.event("done", {});
         } catch (err: unknown) {
           console.error("Agent stream error:", err);
-          out.event("error", { message: (err as Error)?.message || "Stream error", threadId });
+          // The full reason is in the server log; provider errors can contain settings.
+          out.event("error", {
+            message: "The agent could not finish this answer. The server log has the reason.",
+            threadId,
+          });
         } finally {
           out.close();
         }

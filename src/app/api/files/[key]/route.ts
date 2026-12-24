@@ -9,8 +9,7 @@ export const runtime = "nodejs";
  * GET /api/files/[key]
  *
  * Serves an uploaded file from the private bucket. Only keys the upload route mints are served.
- * Note: like every route in this template, this has no authentication. Don't expose the app
- * publicly without adding it (see README, "Security").
+ * Sign-in is checked before this runs, in src/proxy.ts.
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ key: string }> }) {
   const { key } = await params;

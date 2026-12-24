@@ -15,7 +15,7 @@ export const ThreadResponse = z
 export const UpdateThreadBody = z
   .object({
     id: z.string(),
-    title: z.string(),
+    title: z.string().trim().min(1).max(200),
   })
   .openapi("UpdateThreadBody");
 
@@ -65,6 +65,7 @@ registry.registerPath({
   responses: {
     200: { description: "Updated thread", ...jsonBody(ThreadResponse) },
     400: { description: "id and title required", ...jsonBody(ErrorResponse) },
+    404: { description: "Thread not found", ...jsonBody(ErrorResponse) },
     500: { description: "Update failed", ...jsonBody(ErrorResponse) },
   },
 });
@@ -74,8 +75,7 @@ registry.registerPath({
   path: "/api/agent/threads",
   operationId: "deleteThread",
   summary: "Delete a thread",
-  description:
-    "Deletes thread metadata. LangGraph checkpoint data becomes orphaned but does not affect functionality.",
+  description: "Deletes the thread and everything that was said in it.",
   tags,
   request: { body: { ...jsonBody(DeleteThreadBody) } },
   responses: {

@@ -1,3 +1,4 @@
+import { PostStream } from "./post-stream";
 import type { MessageOptions, MessageResponse, Thread } from "@/types/message";
 
 export interface ChatServiceConfig {
@@ -40,19 +41,16 @@ export function createMessageStream(
   threadId: string,
   message: string,
   opts?: MessageOptions,
-): EventSource {
-  const params = new URLSearchParams({ content: message, threadId });
-  if (opts?.model) params.set("model", opts.model);
-  if (opts?.provider) params.set("provider", opts.provider);
-  if (opts?.tools?.length) params.set("tools", opts.tools.join(","));
-  if (opts?.allowTool) params.set("allowTool", opts.allowTool);
-  if (opts?.approveAllTools !== undefined)
-    params.set("approveAllTools", opts.approveAllTools ? "true" : "false");
-  if (opts?.attachments && opts.attachments.length > 0) {
-    // Serialize attachments as JSON string for query parameter
-    params.set("attachments", JSON.stringify(opts.attachments));
-  }
-  return new EventSource(`${getUrl("stream")}?${params}`);
+): PostStream {
+  return new PostStream(getUrl("stream"), {
+    threadId,
+    content: message,
+    model: opts?.model,
+    provider: opts?.provider,
+    allowTool: opts?.allowTool,
+    approveAllTools: opts?.approveAllTools,
+    attachments: opts?.attachments?.length ? opts.attachments : undefined,
+  });
 }
 
 export async function fetchThreads(): Promise<Thread[]> {

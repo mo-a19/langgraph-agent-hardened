@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import type { Thread } from "@/types/message";
 import prisma from "@/lib/database/prisma";
+import { deleteHistory } from "@/lib/agent/memory";
+import { readJson } from "@/lib/api/read-json";
 import { UpdateThreadBody, DeleteThreadBody } from "./schema";
 
 export const dynamic = "force-dynamic";
@@ -34,53 +36,42 @@ export async function POST() {
   return NextResponse.json(thread, { status: 201 });
 }
 
-export async function PATCH(req: NextRequest) {
+const isMissing = (error: unknown) => (error as { code?: string })?.code === "P2025";
+
+export async function PATCH(req: Request) {
+  const { data, error } = await readJson(req, UpdateThreadBody);
+  if (error) return error;
   try {
-    const parsed = UpdateThreadBody.safeParse(await req.json());
-    if (!parsed.success) {
-      return NextResponse.json({ error: "id and title required" }, { status: 400 });
-    }
-    const { id, title } = parsed.data;
-    const updated = await prisma.thread.update({ where: { id }, data: { title } });
-    return NextResponse.json(
-      {
-        id: updated.id,
-        title: updated.title,
-        createdAt: updated.createdAt.toISOString(),
-        updatedAt: updated.updatedAt.toISOString(),
-      },
-      { status: 200 },
-    );
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Update failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const updated = await prisma.thread.update({
+      where: { id: data.id },
+      data: { title: data.title },
+    });
+    return NextResponse.json({
+      id: updated.id,
+      title: updated.title,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    });
+  } catch (e) {
+    if (isMissing(e)) return NextResponse.json({ error: "Thread not found" }, { status: 404 });
+    console.error("Error renaming thread:", e);
+    return NextResponse.json({ error: "Failed to rename thread" }, { status: 500 });
   }
 }
 
-export async function DELETE(req: NextRequest) {
+export async function DELETE(req: Request) {
+  const { data, error } = await readJson(req, DeleteThreadBody);
+  if (error) return error;
   try {
-    const parsed = DeleteThreadBody.safeParse(await req.json());
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Thread id required" }, { status: 400 });
-    }
-    const { id } = parsed.data;
+    const thread = await prisma.thread.findUnique({ where: { id: data.id } });
+    if (!thread) return NextResponse.json({ error: "Thread not found" }, { status: 404 });
 
-    // First check if thread exists
-    const thread = await prisma.thread.findUnique({ where: { id } });
-    if (!thread) {
-      return NextResponse.json({ error: "Thread not found" }, { status: 404 });
-    }
-
-    // Delete the thread from Prisma (metadata)
-    await prisma.thread.delete({ where: { id } });
-
-    // Note: LangGraph checkpoint data will become orphaned but won't affect functionality
-    // The checkpointer will simply not find any thread metadata for this thread_id
-    // Future versions could implement direct checkpoint deletion via SQL if needed
-
-    return NextResponse.json({ success: true }, { status: 200 });
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Delete failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    // The messages first: if this fails the thread is still listed and can be deleted again.
+    await deleteHistory(data.id);
+    await prisma.thread.delete({ where: { id: data.id } });
+    return NextResponse.json({ success: true });
+  } catch (e) {
+    console.error("Error deleting thread:", e);
+    return NextResponse.json({ error: "Failed to delete thread" }, { status: 500 });
   }
 }

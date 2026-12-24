@@ -8,6 +8,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ threadI
   // In Next.js 15 dynamic route handlers, params is now async.
   const { threadId } = await params;
 
-  const messages = await fetchThreadHistory(threadId);
-  return NextResponse.json(messages, { status: 200 });
+  try {
+    return NextResponse.json(await fetchThreadHistory(threadId));
+  } catch (error) {
+    // Not an empty list: that would look as if the conversation was gone.
+    console.error("Could not read history:", error);
+    return NextResponse.json({ error: "Could not read the conversation" }, { status: 500 });
+  }
 }

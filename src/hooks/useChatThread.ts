@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MessageOptions, MessageResponse, AIMessageData } from "@/types/message";
+import type { PostStream } from "@/services/post-stream";
 import { createMessageStream, fetchMessageHistory } from "@/services/chatService";
 
 interface UseChatThreadOptions {
@@ -20,7 +21,7 @@ export interface UseChatThreadReturn {
 
 export function useChatThread({ threadId }: UseChatThreadOptions): UseChatThreadReturn {
   const queryClient = useQueryClient();
-  const streamRef = useRef<EventSource | null>(null);
+  const streamRef = useRef<PostStream | null>(null);
   const currentMessageRef = useRef<MessageResponse | null>(null);
   const [sendError, setSendError] = useState<Error | null>(null);
   const [isSending, setIsSending] = useState(false);

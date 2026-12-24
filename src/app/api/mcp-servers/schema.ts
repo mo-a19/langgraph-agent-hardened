@@ -23,21 +23,27 @@ export const MCPServerResponse = z
   })
   .openapi("MCPServer");
 
+// The name becomes part of the tool names, and the AI providers accept only these characters.
+const ServerName = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,40}$/, "use letters, numbers, - and _ (at most 40)");
+const HttpUrl = z.url({ protocol: /^https?$/ });
+
 // stdio servers require `command`; http servers require `url`. Modeled as a
 // discriminated union so the docs show the conditional fields per type.
 export const CreateMCPServerBody = z
   .discriminatedUnion("type", [
     z.object({
-      name: z.string(),
+      name: ServerName,
       type: z.literal("stdio"),
-      command: z.string(),
+      command: z.string().min(1),
       args: z.array(z.string()).optional(),
       env: z.record(z.string(), z.string()).optional(),
     }),
     z.object({
-      name: z.string(),
+      name: ServerName,
       type: z.literal("http"),
-      url: z.string().url(),
+      url: HttpUrl,
       headers: z.record(z.string(), z.string()).optional(),
     }),
   ])
@@ -46,13 +52,13 @@ export const CreateMCPServerBody = z
 export const UpdateMCPServerBody = z
   .object({
     id: z.string(),
-    name: z.string().optional(),
+    name: ServerName.optional(),
     type: ServerType.optional(),
     enabled: z.boolean().optional(),
-    command: z.string().optional(),
+    command: z.string().min(1).optional(),
     args: z.array(z.string()).optional(),
     env: z.record(z.string(), z.string()).optional(),
-    url: z.string().url().optional(),
+    url: HttpUrl.optional(),
     headers: z.record(z.string(), z.string()).optional(),
   })
   .openapi("UpdateMCPServerBody");

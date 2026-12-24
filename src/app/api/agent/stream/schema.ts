@@ -1,34 +1,40 @@
 import { z } from "@/lib/api/openapi/zod";
 import { registry } from "@/lib/api/openapi/registry";
+import { ErrorResponse } from "@/lib/api/openapi/common";
+import { isServableFileKey } from "@/lib/storage/file-url";
 
-const StreamQuery = z.object({
-  content: z.string().openapi({ description: "User message text", example: "Hello" }),
-  threadId: z.string().optional().openapi({ description: "Thread identifier" }),
-  model: z.string().optional().openapi({ description: "LLM model name" }),
-  provider: z
-    .string()
-    .optional()
-    .openapi({ description: "Model provider (openai/google/anthropic)" }),
-  allowTool: z
-    .enum(["allow", "deny"])
-    .optional()
-    .openapi({ description: "Tool approval decision" }),
-  tools: z
-    .string()
-    .optional()
-    .openapi({ description: "Comma-separated list of enabled tool names" }),
-  approveAllTools: z
-    .enum(["true", "false"])
-    .optional()
-    .openapi({ description: "Skip per-tool approval prompts" }),
-  attachments: z
-    .string()
-    .optional()
-    .openapi({ description: "JSON-encoded array of FileAttachment objects" }),
+const Attachment = z.object({
+  url: z.string().max(500),
+  key: z.string().refine(isServableFileKey, "not an uploaded file"),
+  name: z.string().min(1).max(255),
+  type: z.string().max(100),
+  size: z.number().nonnegative(),
 });
 
+export const StreamBody = z
+  .object({
+    threadId: z.string().min(1).max(100),
+    content: z.string().max(100_000).default("").openapi({ example: "Hello" }),
+    model: z.string().min(1).max(100).optional(),
+    provider: z.enum(["openai", "google", "anthropic"]).optional(),
+    allowTool: z
+      .enum(["allow", "deny"])
+      .optional()
+      .openapi({ description: "Decision about the tool calls the agent is waiting for" }),
+    approveAllTools: z
+      .boolean()
+      .optional()
+      .openapi({ description: "Skip per-tool approval prompts" }),
+    attachments: z.array(Attachment).max(10).optional(),
+  })
+  .refine((body) => body.allowTool || body.content.trim() || body.attachments?.length, {
+    message: "a message is required",
+    path: ["content"],
+  })
+  .openapi("StreamBody");
+
 registry.registerPath({
-  method: "get",
+  method: "post",
   path: "/api/agent/stream",
   operationId: "streamAgentResponse",
   summary: "Stream an agent response (SSE)",
@@ -39,8 +45,12 @@ registry.registerPath({
     "- `event: done` / `data: {}` — completion\n" +
     "- `event: error` / `data: { message, threadId }` — stream error",
   tags: ["Agent"],
-  request: { query: StreamQuery },
+  request: { body: { content: { "application/json": { schema: StreamBody } } } },
   responses: {
+    400: {
+      description: "Invalid request",
+      content: { "application/json": { schema: ErrorResponse } },
+    },
     200: {
       description: "SSE stream of message chunks",
       content: {
