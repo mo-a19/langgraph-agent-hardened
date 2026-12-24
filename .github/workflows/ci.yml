@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    name: Typecheck, lint & format
+    name: Types, lint, format, tests & build
     runs-on: ubuntu-latest
     steps:
       # Actions are pinned by commit SHA (version in the comment); Dependabot keeps them current.
@@ -41,3 +41,9 @@ jobs:
       - run: pnpm lint
 
       - run: pnpm format:check
+
+      - run: pnpm test
+
+      - run: pnpm build
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
